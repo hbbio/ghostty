@@ -31,6 +31,9 @@ class TerminalWindow: NSWindow {
         return view
     }()
 
+    /// A non-interactive tint over the native tab button.
+    private var tabColorBackgroundView: TabColorBackgroundView?
+
     /// The configuration derived from the Ghostty config so we don't need to rely on references.
     private(set) var derivedConfig: DerivedConfig = .init()
 
@@ -58,13 +61,13 @@ class TerminalWindow: NSWindow {
         windowController as? TerminalController
     }
 
-    /// The color assigned to this window's tab. Setting this updates the tab color indicator
-    /// and marks the window's restorable state as dirty.
+    /// The temporary color assigned to this window's tab and terminal backgrounds.
     var tabColor: TerminalTabColor = .none {
         didSet {
             guard tabColor != oldValue else { return }
             tabColorIndicator.rootView = TabColorIndicatorView(tabColor: tabColor)
-            invalidateRestorableState()
+            terminalController?.applyTabBackgroundColor()
+            updateTabBackground()
         }
     }
 
@@ -315,6 +318,8 @@ class TerminalWindow: NSWindow {
             removeTitlebarAccessoryViewController(at: idx)
         }
 
+        updateTabBackground()
+
         // We don't need to do this with the update accessory. I don't know why but
         // everything works fine.
     }
@@ -324,6 +329,37 @@ class TerminalWindow: NSWindow {
             if titlebarAccessoryViewControllers.firstIndex(of: resetZoomAccessory) == nil {
                 addTitlebarAccessoryViewController(resetZoomAccessory)
             }
+        }
+    }
+
+    /// Tint the complete native tab while allowing its normal hover, selection,
+    /// drag, context-menu, and accessory interactions to pass through.
+    func updateTabBackground() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+
+            guard let color = tabColor.displayColor else {
+                tabColorBackgroundView?.removeFromSuperview()
+                tabColorBackgroundView = nil
+                return
+            }
+
+            guard let tabButton = tab.accessoryView?
+                .firstSuperview(withClassName: "NSTabButton") else { return }
+
+            let backgroundView: TabColorBackgroundView
+            if let existing = tabColorBackgroundView,
+               existing.superview === tabButton {
+                backgroundView = existing
+            } else {
+                tabColorBackgroundView?.removeFromSuperview()
+                backgroundView = TabColorBackgroundView()
+                tabButton.addSubview(backgroundView, positioned: .above, relativeTo: nil)
+                tabColorBackgroundView = backgroundView
+            }
+
+            backgroundView.frame = tabButton.bounds.insetBy(dx: 2, dy: 1)
+            backgroundView.layer?.backgroundColor = color.withAlphaComponent(0.16).cgColor
         }
     }
 
@@ -696,6 +732,25 @@ private struct TabColorIndicatorView: View {
                 .frame(width: 6, height: 6)
                 .hidden()
         }
+    }
+}
+
+/// A visual-only overlay for the native AppKit tab button.
+private final class TabColorBackgroundView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        autoresizingMask = [.width, .height]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
     }
 }
 

@@ -1800,6 +1800,7 @@ extension Ghostty {
 
         struct DerivedConfig {
             let backgroundColor: Color
+            let foregroundColor: Color
             let backgroundOpacity: Double
             let backgroundBlur: Ghostty.Config.BackgroundBlur
             let macosWindowShadow: Bool
@@ -1809,6 +1810,7 @@ extension Ghostty {
 
             init() {
                 self.backgroundColor = Color(NSColor.windowBackgroundColor)
+                self.foregroundColor = Color(NSColor.textColor)
                 self.backgroundOpacity = 1
                 self.backgroundBlur = .disabled
                 self.macosWindowShadow = true
@@ -1819,6 +1821,7 @@ extension Ghostty {
 
             init(_ config: Ghostty.Config) {
                 self.backgroundColor = config.backgroundColor
+                self.foregroundColor = config.foregroundColor
                 self.backgroundOpacity = config.backgroundOpacity
                 self.backgroundBlur = config.backgroundBlur
                 self.macosWindowShadow = config.macosWindowShadow

@@ -178,6 +178,15 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // Update our zoom state
         if let window = window as? TerminalWindow {
             window.surfaceIsZoomed = to.zoomed != nil
+
+            // Reconcile only newly attached surfaces. Split resizing also
+            // updates the tree, so reapplying every surface here would make
+            // every divider movement trigger terminal work.
+            let previous = Set(from.map { ObjectIdentifier($0) })
+            let attached = to.filter { !previous.contains(ObjectIdentifier($0)) }
+            if !attached.isEmpty {
+                applyTabBackgroundColor(to: attached)
+            }
         }
 
         // If our surface tree is now nil then we close our window.
@@ -551,9 +560,56 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
             return
         }
-        /// Surface-level config will be updated in
-        /// ``Ghostty/Ghostty/SurfaceView/derivedConfig`` then
-        /// ``TerminalController/focusedSurfaceDidChange(to:)``
+
+        // Surface-scoped reloads happen after appearance changes and replace
+        // the configured background default. Reapply the selected light/dark
+        // palette variant to only that surface.
+        guard let surfaceView = notification.object as? Ghostty.SurfaceView,
+              surfaceTree.contains(surfaceView),
+              (window as? TerminalWindow)?.tabColor != TerminalTabColor.none else { return }
+        let baseColors = (
+            background: NSColor(config.backgroundColor),
+            foreground: NSColor(config.foregroundColor)
+        )
+        DispatchQueue.main.async { [weak self, weak surfaceView] in
+            guard let self, let surfaceView,
+                  self.surfaceTree.contains(surfaceView) else { return }
+            self.applyTabBackgroundColor(to: [surfaceView], baseColors: baseColors)
+        }
+    }
+
+    /// Apply the tab's temporary background to every terminal split it owns.
+    func applyTabBackgroundColor() {
+        applyTabBackgroundColor(to: Array(surfaceTree))
+    }
+
+    /// Reconcile the temporary background on the specified surfaces without
+    /// replacing any of their configuration.
+    private func applyTabBackgroundColor(
+        to surfaceViews: [Ghostty.SurfaceView],
+        baseColors: (background: NSColor, foreground: NSColor)? = nil
+    ) {
+        guard let window = window as? TerminalWindow else { return }
+
+        for surfaceView in surfaceViews {
+            guard let surface = surfaceView.surface else { continue }
+
+            guard let backgroundColor = window.tabColor.backgroundColor(
+                for: baseColors?.background ?? NSColor(surfaceView.derivedConfig.backgroundColor),
+                foreground: baseColors?.foreground ?? NSColor(surfaceView.derivedConfig.foregroundColor)
+            ) else {
+                ghostty_surface_set_background_color(surface, nil)
+                continue
+            }
+            guard let backgroundColor = backgroundColor.usingColorSpace(.sRGB) else { continue }
+
+            var value = ghostty_config_color_s(
+                r: UInt8((backgroundColor.redComponent * 255).rounded()),
+                g: UInt8((backgroundColor.greenComponent * 255).rounded()),
+                b: UInt8((backgroundColor.blueComponent * 255).rounded())
+            )
+            ghostty_surface_set_background_color(surface, &value)
+        }
     }
 
     /// Update the accessory view of each tab according to the keyboard
@@ -567,6 +623,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
         if let windows = window?.tabbedWindows as? [TerminalWindow] {
             for (tab, window) in zip(1..., windows) {
+                window.updateTabBackground()
+
                 // We need to clear any windows beyond this because they have had
                 // a keyEquivalent set previously.
                 guard tab <= 9 else {
@@ -1126,6 +1184,10 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // apply this based on the root config but change it later based on surface
         // config (see focused surface change callback).
         syncAppearance(.init(config))
+
+        // A window can be created around an existing surface during a split
+        // move. Reconcile it even when the destination uses the theme default.
+        applyTabBackgroundColor()
     }
 
     /// Setup correct window frame before showing the window
