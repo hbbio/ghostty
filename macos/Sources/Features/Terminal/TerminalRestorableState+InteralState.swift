@@ -13,6 +13,8 @@ extension TerminalRestorableState {
 
         // MARK: - Version 7 (1.3.0)
         let effectiveFullscreenMode: FullscreenMode?
+        /// Retained only so version 7 state can still be decoded. Tab colors
+        /// are session-only and new state always encodes this as nil.
         let tabColor: TerminalTabColor?
         let titleOverride: String?
     }
@@ -24,7 +26,7 @@ extension TerminalRestorableState.InternalState where ViewType == Ghostty.Surfac
             focusedSurface: controller.focusedSurface?.id.uuidString,
             surfaceTree: controller.surfaceTree,
             effectiveFullscreenMode: controller.fullscreenStyle?.fullscreenMode,
-            tabColor: (controller.window as? TerminalWindow)?.tabColor,
+            tabColor: nil,
             titleOverride: controller.titleOverride,
         )
     }

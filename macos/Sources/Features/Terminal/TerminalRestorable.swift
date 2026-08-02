@@ -70,9 +70,6 @@ final class TerminalRestorableState: TerminalRestorable {
     var effectiveFullscreenMode: FullscreenMode? {
         internalState.effectiveFullscreenMode
     }
-    var tabColor: TerminalTabColor? {
-        internalState.tabColor
-    }
     var titleOverride: String? {
         internalState.titleOverride
     }
@@ -163,11 +160,6 @@ class TerminalWindowRestoration: NSObject, NSWindowRestoration {
             return
         }
 
-        // Restore our tab color and avoid unnecessary `invalidateRestorableState` calls
-        if let tabColor = state.tabColor {
-            (window as? TerminalWindow)?.tabColor = tabColor
-        }
-
         // Restore the tab title override
         c.titleOverride = state.titleOverride
 
@@ -233,4 +225,3 @@ class TerminalWindowRestoration: NSObject, NSWindowRestoration {
         }
     }
 }
-
