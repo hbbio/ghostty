@@ -33,6 +33,9 @@ pub const Message = union(enum) {
         ptr: *termio.Termio.DerivedConfig,
     },
 
+    /// Set or clear a temporary terminal background color override.
+    set_background_color: ?terminal.color.RGB,
+
     /// Activate or deactivate the inspector.
     inspector: bool,
 

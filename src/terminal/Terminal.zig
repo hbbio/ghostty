@@ -147,12 +147,20 @@ pub const Colors = struct {
     cursor: color.DynamicRGB,
     palette: color.DynamicPalette,
 
+    /// An embedder-provided background used for rendering without changing
+    /// the terminal's OSC-controlled background state.
+    render_background_override: ?color.RGB = null,
+
     pub const default: Colors = .{
         .background = .unset,
         .foreground = .unset,
         .cursor = .unset,
         .palette = .default,
     };
+
+    pub fn renderBackground(self: *const Colors) ?color.RGB {
+        return self.render_background_override orelse self.background.get();
+    }
 };
 
 /// Returns the current color for an xterm OSC color target.
@@ -207,6 +215,9 @@ pub fn colorForKitty(self: *const Terminal, key: kitty.color.Kind) ?color.RGB {
 pub const Dirty = packed struct {
     /// Set when the color palette is modified in any way.
     palette: bool = false,
+
+    /// Set when the effective rendered background color changes.
+    background: bool = false,
 
     /// Set when the reverse colors mode is modified.
     reverse_colors: bool = false,

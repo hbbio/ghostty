@@ -456,6 +456,45 @@ pub fn changeConfig(self: *Termio, td: *ThreadData, config: *DerivedConfig) !voi
     self.terminal.setKittyGraphicsLoadingLimits(.all);
 }
 
+/// Set or clear a temporary background color without reconfiguring the
+/// surface. This is intentionally separate from the configured default so
+/// later configuration changes remain intact.
+pub fn setBackgroundColor(self: *Termio, color: ?terminalpkg.color.RGB) void {
+    self.renderer_state.mutex.lock();
+    defer self.renderer_state.mutex.unlock();
+
+    const effective = setBackgroundColorOverride(
+        &self.terminal,
+        color,
+    ) orelse return;
+    const message: apprt.surface.Message = .{ .color_change = .{
+        .target = .{ .dynamic = .background },
+        .color = effective,
+    } };
+
+    // The surface may need the renderer lock to drain its mailbox. Avoid
+    // deadlocking if an instant push can't complete.
+    if (self.surface_mailbox.push(message, .{ .instant = {} }) == 0) {
+        self.renderer_state.mutex.unlock();
+        defer self.renderer_state.mutex.lock();
+        _ = self.surface_mailbox.push(message, .{ .forever = {} });
+    }
+}
+
+fn setBackgroundColorOverride(
+    terminal: *terminalpkg.Terminal,
+    color: ?terminalpkg.color.RGB,
+) ?terminalpkg.color.RGB {
+    const previous = terminal.colors.renderBackground();
+    terminal.colors.render_background_override = color;
+    const effective = terminal.colors.renderBackground();
+    if (!std.meta.eql(previous, effective)) {
+        terminal.flags.dirty.background = true;
+    }
+
+    return effective;
+}
+
 /// Resize the terminal.
 pub fn resize(
     self: *Termio,
@@ -753,4 +792,73 @@ pub const ThreadData = struct {
 /// not available on a particular platform.
 pub fn getProcessInfo(self: *Termio, comptime info: ProcessInfo) ?ProcessInfo.Type(info) {
     return self.backend.getProcessInfo(info);
+}
+
+test "temporary background color invalidates render state" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    const first_default: terminalpkg.color.RGB = .{ .r = 1, .g = 2, .b = 3 };
+    const second_default: terminalpkg.color.RGB = .{ .r = 4, .g = 5, .b = 6 };
+    const temporary: terminalpkg.color.RGB = .{ .r = 7, .g = 8, .b = 9 };
+    const osc: terminalpkg.color.RGB = .{ .r = 10, .g = 11, .b = 12 };
+
+    var terminal: terminalpkg.Terminal = try .init(alloc, .{
+        .cols = 2,
+        .rows = 1,
+        .colors = .{
+            .background = .init(first_default),
+            .foreground = .init(.{ .r = 255, .g = 255, .b = 255 }),
+            .cursor = .unset,
+            .palette = .default,
+        },
+    });
+    defer terminal.deinit(alloc);
+
+    var render_state: terminalpkg.RenderState = .empty;
+    defer render_state.deinit(alloc);
+    try render_state.update(alloc, &terminal);
+    render_state.dirty = .false;
+
+    try testing.expectEqual(
+        temporary,
+        setBackgroundColorOverride(&terminal, temporary),
+    );
+    try testing.expectEqual(first_default, terminal.colors.background.default);
+    try testing.expect(terminal.flags.dirty.background);
+
+    try render_state.update(alloc, &terminal);
+    try testing.expectEqual(.full, render_state.dirty);
+    try testing.expectEqual(temporary, render_state.colors.background);
+
+    // A configuration reload changes the default without removing the
+    // temporary override.
+    terminal.colors.background.default = second_default;
+    try testing.expectEqual(temporary, terminal.colors.renderBackground());
+
+    // Clearing the override reveals the latest configured default.
+    render_state.dirty = .false;
+    try testing.expectEqual(
+        second_default,
+        setBackgroundColorOverride(&terminal, null),
+    );
+    try testing.expect(terminal.flags.dirty.background);
+    try render_state.update(alloc, &terminal);
+    try testing.expectEqual(.full, render_state.dirty);
+    try testing.expectEqual(second_default, render_state.colors.background);
+
+    // OSC background state is also preserved beneath the render override.
+    terminal.colors.background.set(osc);
+    try testing.expectEqual(
+        temporary,
+        setBackgroundColorOverride(&terminal, temporary),
+    );
+    try testing.expectEqual(
+        osc,
+        setBackgroundColorOverride(&terminal, null),
+    );
+
+    // Assigning the same effective background doesn't force a rebuild.
+    terminal.flags.dirty = .{};
+    try testing.expectEqual(osc, setBackgroundColorOverride(&terminal, null));
+    try testing.expect(!terminal.flags.dirty.background);
 }

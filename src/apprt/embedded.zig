@@ -1590,6 +1590,18 @@ pub const CAPI = struct {
         };
     }
 
+    /// Set or clear a temporary terminal background color override.
+    export fn ghostty_surface_set_background_color(
+        surface: *Surface,
+        color: ?*const Config.Color.C,
+    ) void {
+        surface.core_surface.setBackgroundColor(if (color) |value| .{
+            .r = value.r,
+            .g = value.g,
+            .b = value.b,
+        } else null);
+    }
+
     /// Returns true if the surface needs to confirm quitting.
     export fn ghostty_surface_needs_confirm_quit(surface: *Surface) bool {
         return surface.core_surface.needsConfirmQuit();

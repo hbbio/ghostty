@@ -1006,6 +1006,22 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
         },
 
         .color_change => |change| color_change: {
+            const color = color: {
+                const dynamic = switch (change.target) {
+                    .dynamic => |dynamic| dynamic,
+                    else => break :color change.color,
+                };
+                if (dynamic != .background) break :color change.color;
+
+                // A surface background override is layered above the
+                // terminal's OSC background. Report the visible color to the
+                // embedder so its surrounding chrome stays in sync.
+                self.renderer_state.mutex.lock();
+                defer self.renderer_state.mutex.unlock();
+                break :color self.io.terminal.colors.renderBackground() orelse
+                    change.color;
+            };
+
             // Notify our apprt, but don't send a mode 2031 DSR report
             // because VT sequences were used to change the color.
             _ = try self.rt_app.performAction(
@@ -1024,9 +1040,9 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
                         // Special colors aren't supported for change notification
                         .special => break :color_change,
                     },
-                    .r = change.color.r,
-                    .g = change.color.g,
-                    .b = change.color.b,
+                    .r = color.r,
+                    .g = color.g,
+                    .b = color.b,
                 },
             );
         },
@@ -2455,6 +2471,12 @@ pub fn setFontSize(self: *Surface, size: font.face.DesiredSize) !void {
 
     // Schedule render which also drains our mailbox
     self.queueRender() catch unreachable;
+}
+
+/// Set or clear a temporary background color without changing any other
+/// surface configuration.
+pub fn setBackgroundColor(self: *Surface, color: ?terminal.color.RGB) void {
+    self.queueIo(.{ .set_background_color = color }, .unlocked);
 }
 
 /// This queues a render operation with the renderer thread. The render

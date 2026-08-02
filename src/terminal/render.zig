@@ -428,7 +428,7 @@ pub const RenderState = struct {
             // depend on "default" background/foreground. The expected use
             // case of Terminal is that the caller set their own configured
             // defaults on load so this doesn't happen.
-            const bg = t.colors.background.get() orelse break :bg_fg;
+            const bg = t.colors.renderBackground() orelse break :bg_fg;
             const fg = t.colors.foreground.get() orelse break :bg_fg;
             if (t.modes.get(.reverse_colors)) {
                 self.colors.background = fg;

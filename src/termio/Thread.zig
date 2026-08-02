@@ -317,6 +317,7 @@ fn drainMailbox(
                 defer config.alloc.destroy(config.ptr);
                 try io.changeConfig(data, config.ptr);
             },
+            .set_background_color => |color| io.setBackgroundColor(color),
             .inspector => |v| self.flags.has_inspector = v,
             .resize => |v| self.handleResize(cb, v),
             .size_report => |v| try io.sizeReport(data, v),
